@@ -1,0 +1,19 @@
+# Virtual env
+.venv/
+
+# Secrets
+gee-api.json
+
+# Python cache
+__pycache__/
+*.pyc
+.env
+node_modules/
+
+rag/faiss.index
+rag/chunks.pkl
+retrieval_debug.txt
+
+# Optional
+rag_debug.log
+api_debug.txtvenv/

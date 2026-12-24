@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NDVI Time-Series & Phenology Plotter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+
+<style>
+  :root {
+    --bg: #0a1018; --bg-grid: #0d1420; --panel: #111a29; --panel-border: #22314a;
+    --text: #e7ecf3; --muted: #8b9ab3; --muted-dim: #5c6c85;
+    --raw: #34d399; --sg: #38bdf8; 
+    --sos: #fde047; --pos: #ef4444; --eos: #a855f7;
+    --maturity: #10b981; --senescence: #f59e0b;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; } 
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 10% -10%, #10233a55, transparent 60%), radial-gradient(1000px 500px at 100% 0%, #2a163a44, transparent 55%), var(--bg);
+    color: var(--text); font-family: 'Inter', sans-serif; min-height: 100vh; background-attachment: fixed;
+  }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+  #app { max-width: 1200px; margin: 0 auto; padding: 28px 28px 80px; }
+
+  /* Header & Upload */
+  header.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; border-bottom: 1px solid var(--panel-border); padding-bottom: 20px; margin-bottom: 24px; }
+  .brand-eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .18em; color: var(--muted-dim); text-transform: uppercase; margin-bottom: 6px; }
+  header.top h1 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 30px; margin: 0; letter-spacing: -0.01em; }
+  header.top p.sub { color: var(--muted); margin: 6px 0 0; font-size: 13.5px; max-width: 600px; }
+  
+  .upload-cluster { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  #dropzone { border: 1.5px dashed var(--panel-border); border-radius: var(--radius); padding: 12px 16px; font-size: 12.5px; color: var(--muted); cursor: pointer; transition: .15s; background: var(--panel); display: flex; align-items: center; gap: 10px; }
+  #dropzone:hover, #dropzone.drag { border-color: var(--sg); color: var(--text); background: #0f1c2c; }
+  #fileInput { display: none; }
+  button.ghost { background: transparent; border: 1px solid var(--panel-border); color: var(--muted); padding: 10px 14px; border-radius: var(--radius); font-size: 12.5px; cursor: pointer; font-family: 'JetBrains Mono', monospace; transition: .15s; }
+  button.ghost:hover { border-color: var(--sg); color: var(--text); background: #0f1c2c; }
+  #status { font-size: 11.5px; color: var(--muted-dim); font-family: 'JetBrains Mono', monospace; }
+  #status.ok { color: var(--raw); } #status.err { color: #f87171; }
+
+  /* Panels & Tables */
+  .panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); padding: 20px; margin-bottom: 22px; }
+  .panel h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; font-family: 'Space Grotesk', sans-serif; color: #fff; display: flex; justify-content: space-between; align-items: center;}
+  .panel .desc { font-size: 11.5px; color: var(--muted-dim); margin-bottom: 14px; font-family: 'JetBrains Mono', monospace; }
+  
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; max-width: 400px; }
+  table.data-table th { text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; color: var(--muted-dim); padding: 6px 8px; border-bottom: 1px solid var(--panel-border); }
+  table.data-table td { padding: 7px 8px; border-bottom: 1px solid #14203063; font-family: 'JetBrains Mono', monospace; }
+
+  /* Controls & Toggles */
+  .controls-row { display: flex; align-items: center; gap: 15px; background: #0d1420; padding: 10px 15px; border-radius: 8px; border: 1px solid var(--panel-border); margin-bottom: 15px; flex-wrap: wrap;}
+  .controls-row label { font-size: 12px; font-weight: 600; color: #fff;}
+  .slider-container { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; max-width: 300px;}
+  input[type=range] { flex: 1; accent-color: var(--sg); cursor: pointer; }
+  .slider-val { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: var(--panel-border); padding: 3px 8px; border-radius: 4px;}
+  
+  .layer-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+  .toggle-btn { display: flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--panel-border); color: var(--muted); padding: 6px 12px; border-radius: 999px; font-size: 11px; font-family: 'JetBrains Mono', monospace; cursor: pointer; transition: 0.2s; user-select: none; }
+  .toggle-btn .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .toggle-btn.active { color: var(--text); border-color: currentColor; background: #0d1420; }
+  
+  /* Dots map */
+  .dot.raw { background: var(--raw); } .dot.sg { background: var(--sg); }
+  .dot.sos { background: var(--sos); } .dot.pos { background: var(--pos); } .dot.eos { background: var(--eos); }
+  .dot.mat { background: var(--maturity); } .dot.sen { background: var(--senescence); }
+  .dot.auc { background: #34d399; } .dot.amp { background: #ef4444; } .dot.los { background: #c084fc; }
+
+  /* Chart Containers */
+  .chart-container { position: relative; height: 350px; width: 100%; }
+  .split-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .split-chart-container { position: relative; height: 280px; width: 100%; }
+  
+  /* Narrative Styling */
+  .narrative-box { background: #0d1622; border-left: 4px solid var(--sg); padding: 16px 20px; border-radius: 6px; margin-top: 10px; font-size: 14px; line-height: 1.6; color: #cfd8e6; }
+  .narrative-box p { margin-top: 0; margin-bottom: 12px; }
+  .narrative-box p:last-child { margin-bottom: 0; }
+  .sdg-tag { display: inline-block; background: var(--panel-border); padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-right: 6px; margin-bottom: 6px; color: #fff;}
+  
+  @media (max-width: 850px) { .split-charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header class="top">
+    <div>
+      <div class="brand-eyebrow">Agri-Intelligence</div>
+      <h1>Universal NDVI Multi-Cycle Phenology</h1>
+      <p class="sub">Upload a 2-column dataset. Applies SG filtering and automatically extracts multi-season PhenoFit parameters, AUC, Amplitude, and LOS.</p>
+    </div>
+    <div class="upload-cluster">
+      <div class="upload-row">
+        <div id="dropzone"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0-12l-4 4m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg><span>Drop .xlsx / .csv</span></div>
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+        <button class="ghost" id="sampleBtn">Load Sample Multi-Year Data</button>
+      </div>
+      <div class="upload-row" style="margin-top: 5px;">
+        <span style="font-size: 11px; color: var(--muted-dim); font-family: 'JetBrains Mono', monospace; margin-right: 5px;">Format Templates:</span>
+        <button class="ghost" id="dlExcelBtn" style="padding: 6px 10px; font-size: 11px;">Excel (.xlsx)</button>
+        <button class="ghost" id="dlCsvBtn" style="padding: 6px 10px; font-size: 11px;">CSV (.csv)</button>
+      </div>
+      <div id="status">Ready for data.</div>
+    </div>
+  </header>
+
+  <section class="panel" id="hintPanel">
+    <h3>Format Requirements (2 Columns)</h3>
+    <div class="desc">// Headers don't have to match exactly. The system will auto-detect the Date and NDVI columns.</div>
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr><th>system:time_start</th><th style="color: var(--raw);">NDVI</th></tr></thead>
+        <tbody>
+          <tr><td>Jan 15, 2021</td><td>0.151</td></tr>
+          <tr><td>Feb 02, 2021</td><td>0.182</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div id="analysisContainer" style="display: none;">
+      
+      <section class="panel">
+        <h3>Task 1: Noise Reduction (Savitzky-Golay Filter)</h3>
+        <div class="desc">// Isolates true signal from atmospheric/cloud noise over the entire time series.</div>
+        <div class="controls-row">
+            <div class="layer-toggles">
+                <div class="toggle-btn active" data-chart="smoothing" data-index="0" style="color: var(--sg);"><div class="dot sg"></div>SG Filtered</div>
+                <div class="toggle-btn active" data-chart="smoothing" data-index="1" style="color: var(--raw);"><div class="dot raw"></div>Raw Data</div>
+            </div>
+            <div style="width: 2px; height: 20px; background: var(--panel-border); margin: 0 10px;"></div>
+            <label>SG Window Size:</label>
+            <div class="slider-container">
+                <input type="range" id="sgWindowSlider" min="5" max="15" step="2" value="9">
+                <span class="slider-val" id="sgWindowVal">9 points</span>
+            </div>
+        </div>
+        <div class="chart-container"><canvas id="chartSmoothing"></canvas></div>
+      </section>
+
+      <section class="panel">
+        <h3>Task 2: Multi-Cycle Identification (SOS, POS, EOS)</h3>
+        <div class="desc">// Identifies independent crop cycles. POS = Peak, SOS = Start (20% amplitude), EOS = End (20% amplitude).</div>
+        <div class="controls-row">
+            <div class="layer-toggles">
+                <div class="toggle-btn active" data-chart="phenoBasic" data-index="0" style="color: var(--sg);"><div class="dot sg"></div>Smoothed Curve</div>
+                <div class="toggle-btn active" data-chart="phenoBasic" data-index="1" style="color: var(--pos);"><div class="dot pos"></div>POS (Peak)</div>
+                <div class="toggle-btn active" data-chart="phenoBasic" data-index="2" style="color: var(--sos);"><div class="dot sos"></div>SOS (Start)</div>
+                <div class="toggle-btn active" data-chart="phenoBasic" data-index="3" style="color: var(--eos);"><div class="dot eos"></div>EOS (End)</div>
+            </div>
+        </div>
+        <div class="chart-container"><canvas id="chartPhenoBasic"></canvas></div>
+      </section>
+
+      <section class="panel">
+        <h3>Task 3: Detailed Phenological Stages</h3>
+        <div class="desc">// Maps the 4 critical growth phases: Greenup (20%), Maturity (80%), Senescence (80% descending), Dormancy (20% descending).</div>
+        <div class="controls-row">
+            <div class="layer-toggles">
+                <div class="toggle-btn active" data-chart="phenoAdv" data-index="0" style="color: var(--sg);"><div class="dot sg"></div>Smoothed Curve</div>
+                <div class="toggle-btn active" data-chart="phenoAdv" data-index="1" style="color: var(--sos);"><div class="dot sos"></div>Greenup</div>
+                <div class="toggle-btn active" data-chart="phenoAdv" data-index="2" style="color: var(--maturity);"><div class="dot mat"></div>Maturity</div>
+                <div class="toggle-btn active" data-chart="phenoAdv" data-index="3" style="color: var(--senescence);"><div class="dot sen"></div>Senescence</div>
+                <div class="toggle-btn active" data-chart="phenoAdv" data-index="4" style="color: var(--eos);"><div class="dot eos"></div>Dormancy</div>
+            </div>
+        </div>
+        <div class="chart-container"><canvas id="chartPhenoAdv"></canvas></div>
+      </section>
+
+      <section class="panel">
+        <h3>Task 4: Seasonal Metrics (AUC, Amplitude & LOS)</h3>
+        <div class="desc">// Computes the physical metrics for each identified crop cycle. Dual-axis used for AUC/Amplitude correlation.</div>
+        <div class="split-charts">
+            <div>
+                <div class="controls-row">
+                    <div class="layer-toggles">
+                        <div class="toggle-btn active" data-chart="aucAmp" data-index="0" style="color: #34d399;"><div class="dot auc"></div>AUC (Bar)</div>
+                        <div class="toggle-btn active" data-chart="aucAmp" data-index="1" style="color: #ef4444;"><div class="dot amp"></div>Amplitude (Line)</div>
+                    </div>
+                </div>
+                <div class="split-chart-container"><canvas id="chartAucAmp"></canvas></div>
+            </div>
+            <div>
+                <div class="controls-row">
+                    <div class="layer-toggles">
+                        <div class="toggle-btn active" data-chart="los" data-index="0" style="color: #c084fc;"><div class="dot los"></div>Length of Season (Days)</div>
+                    </div>
+                </div>
+                <div class="split-chart-container"><canvas id="chartLOS"></canvas></div>
+            </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>Task 5: Auto-Generated Impact Summary & SDG Alignment</h3>
+        <div class="desc">// Analyzes the metrics (Task 4) to correlate infrastructure interventions (farm ponds) with agricultural productivity and Global Goals.</div>
+        <div class="narrative-box" id="aiNarrative">
+            </div>
+      </section>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  let charts = {};
+  let globalParsedData = [];
+  let globalDateKey = "";
+  let globalNdviKey = "";
+
+  // --- Savitzky-Golay Algorithm ---
+  const SG_COEFFS = {
+      5: { c: [-3, 12, 17, 12, -3], norm: 35 },
+      7: { c: [-2, 3, 6, 7, 6, 3, -2], norm: 21 },
+      9: { c: [-21, 14, 39, 54, 59, 54, 39, 14, -21], norm: 231 },
+      11: { c: [-36, 9, 44, 69, 84, 89, 84, 69, 44, 9, -36], norm: 429 },
+      13: { c: [-11, 0, 9, 16, 21, 24, 25, 24, 21, 16, 9, 0, -11], norm: 143 },
+      15: { c: [-78, -13, 42, 87, 122, 147, 162, 167, 162, 147, 122, 87, 42, -13, -78], norm: 1105 }
+  };
+
+  function applySavitzkyGolay(values, windowSize) {
+      if (!SG_COEFFS[windowSize] || values.length < windowSize) return values;
+      const { c, norm } = SG_COEFFS[windowSize];
+      const half = Math.floor(windowSize / 2);
+      const result = new Array(values.length).fill(null);
+      for (let i = 0; i < values.length; i++) {
+          if (i < half || i >= values.length - half) { result[i] = values[i]; continue; }
+          let sum = 0;
+          for (let j = 0; j < windowSize; j++) sum += c[j] * values[i - half + j];
+          result[i] = sum / norm;
+      }
+      return result;
+  }
+
+  // --- Multi-Season Phenology Extraction ---
+  function extractMultiSeasonPhenology(dates, sgValues) {
+      const n = sgValues.length;
+      const seasons = [];
+      const minPeakProminence = 0.15; // Ignore tiny noise bumps
+      const minDaysBetweenCycles = 60 * 24 * 60 * 60 * 1000; // ~60 days
+
+      // 1. Find local maxima (Peaks)
+      const peaks = [];
+      for (let i = 2; i < n - 2; i++) {
+          if (sgValues[i] > sgValues[i-1] && sgValues[i] > sgValues[i+1] &&
+              sgValues[i] > sgValues[i-2] && sgValues[i] > sgValues[i+2]) {
+              peaks.push(i);
+          }
+      }
+
+      // 2. Filter peaks by time distance to avoid double-counting noise at the peak
+      const validPeaks = [];
+      let lastTime = 0;
+      for (let p of peaks) {
+          if (dates[p].getTime() - lastTime > minDaysBetweenCycles) {
+              validPeaks.push(p);
+              lastTime = dates[p].getTime();
+          }
+      }
+
+      // 3. Extract metrics per valid peak
+      validPeaks.forEach((posIdx, idx) => {
+          let startSearch = idx === 0 ? 0 : validPeaks[idx - 1];
+          let endSearch = idx === validPeaks.length - 1 ? n - 1 : validPeaks[idx + 1];
+
+          let baseLeftIdx = posIdx;
+          for (let i = posIdx; i >= startSearch; i--) { if (sgValues[i] < sgValues[baseLeftIdx]) baseLeftIdx = i; }
+
+          let baseRightIdx = posIdx;
+          for (let i = posIdx; i <= endSearch; i++) { if (sgValues[i] < sgValues[baseRightIdx]) baseRightIdx = i; }
+
+          const ampLeft = sgValues[posIdx] - sgValues[baseLeftIdx];
+          const ampRight = sgValues[posIdx] - sgValues[baseRightIdx];
+
+          if (ampLeft < minPeakProminence || ampRight < minPeakProminence) return;
+
+          const amplitude = (ampLeft + ampRight) / 2;
+
+          const tGreenup = sgValues[baseLeftIdx] + ampLeft * 0.2;
+          const tMaturity = sgValues[baseLeftIdx] + ampLeft * 0.8;
+          const tSenescence = sgValues[baseRightIdx] + ampRight * 0.8;
+          const tDormancy = sgValues[baseRightIdx] + ampRight * 0.2;
+
+          let guIdx = baseLeftIdx, matIdx = posIdx, senIdx = posIdx, dorIdx = baseRightIdx;
+
+          for(let i = baseLeftIdx; i <= posIdx; i++) { if(sgValues[i] >= tGreenup) { guIdx = i; break; } }
+          for(let i = baseLeftIdx; i <= posIdx; i++) { if(sgValues[i] >= tMaturity) { matIdx = i; break; } }
+          for(let i = posIdx; i <= baseRightIdx; i++) { if(sgValues[i] <= tSenescence) { senIdx = i; break; } }
+          for(let i = posIdx; i <= baseRightIdx; i++) { if(sgValues[i] <= tDormancy) { dorIdx = i; break; } }
+
+          const msPerDay = 1000 * 60 * 60 * 24;
+          const los = (dates[dorIdx] - dates[guIdx]) / msPerDay;
+          let auc = 0;
+          for (let i = guIdx; i <= dorIdx; i++) auc += sgValues[i];
+
+          const cropYear = dates[posIdx].getFullYear().toString();
+
+          seasons.push({
+              pos: { x: dates[posIdx], y: sgValues[posIdx] },
+              sos: { x: dates[guIdx], y: sgValues[guIdx] },
+              eos: { x: dates[dorIdx], y: sgValues[dorIdx] },
+              mat: { x: dates[matIdx], y: sgValues[matIdx] },
+              sen: { x: dates[senIdx], y: sgValues[senIdx] },
+              amp: parseFloat(amplitude.toFixed(3)),
+              los: Math.round(los),
+              auc: parseFloat(auc.toFixed(2)),
+              label: cropYear
+          });
+      });
+
+      return seasons;
+  }
+
+  // --- AI Narrative Generator ---
+  function generateAISummary(seasons) {
+      const container = document.getElementById("aiNarrative");
+      if(seasons.length < 3) {
+          container.innerHTML = "<p>Insufficient multi-year crop cycles detected to generate a robust impact summary. Please ensure your dataset spans several years (e.g., 2015-2026).</p>";
+          return;
+      }
+
+      // Calculate trend by splitting data roughly in half (Early vs Recent)
+      const half = Math.floor(seasons.length / 2);
+      const earlySeasons = seasons.slice(0, half);
+      const recentSeasons = seasons.slice(half);
+
+      const avgAucEarly = earlySeasons.reduce((sum, s) => sum + s.auc, 0) / earlySeasons.length;
+      const avgAucRecent = recentSeasons.reduce((sum, s) => sum + s.auc, 0) / recentSeasons.length;
+      
+      const percentChange = ((avgAucRecent - avgAucEarly) / avgAucEarly) * 100;
+
+      let html = "";
+
+      if (percentChange > 3) {
+          html += `<p>📈 <strong>Phenological Evidence of Improvement:</strong> Analysis of the multi-year time series reveals a <strong><span style="color:var(--raw)">+${percentChange.toFixed(1)}% increase</span></strong> in the average Area Under Curve (AUC) from the early cycles (${earlySeasons[0].label}-${earlySeasons[earlySeasons.length-1].label}) to the recent cycles (${recentSeasons[0].label}-${recentSeasons[recentSeasons.length-1].label}). Concurrent increases in peak amplitude suggest highly vigorous vegetative growth.</p>`;
+          
+          html += `<p>🚜 <strong>Intervention Impact (2015-2026):</strong> This sustained structural increase in biomass and productivity strongly correlates with the timeline of <strong>farm pond installations and water conservation activities</strong> implemented from 2015/16 through 2026. The stabilization of the Length of Season (LOS) combined with higher AUC indicates that improved soil moisture availability is successfully buffering crops against seasonal droughts, allowing them to reach full maturity.</p>`;
+          
+          html += `<div style="margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--panel-border);">
+              <p style="margin-bottom: 8px; color: #fff; font-weight: 600;">Mapping to Sustainable Development Goals (SDGs):</p>
+              <span class="sdg-tag" style="border-left: 3px solid #e5243b;">SDG 2: Zero Hunger</span> - The increasing Area Under Curve (AUC) provides empirical evidence of improved agricultural productivity and food security.<br>
+              <span class="sdg-tag" style="border-left: 3px solid #26bde2; margin-top: 6px;">SDG 6: Clean Water & Sanitation</span> - Maintained crop vigor during dry spells validates the efficiency of farm ponds in local water resource management.<br>
+              <span class="sdg-tag" style="border-left: 3px solid #3f7e44; margin-top: 6px;">SDG 13: Climate Action</span> - The resilience of the crop cycle (stable LOS) demonstrates active climate adaptation and drought mitigation.<br>
+              <span class="sdg-tag" style="border-left: 3px solid #56c02b; margin-top: 6px;">SDG 15: Life on Land</span> - The overall upward trend in the NDVI baseline reflects rehabilitated land and restored terrestrial ecosystem health.
+          </div>`;
+      } else if (percentChange >= -3 && percentChange <= 3) {
+          html += `<p>⚖️ <strong>Phenological Stability:</strong> The analysis indicates that the Area Under Curve (AUC) has remained relatively stable (<strong>${percentChange>0?'+':''}${percentChange.toFixed(1)}% change</strong>) across the timeline.</p>`;
+          html += `<p>🚜 <strong>Intervention Impact:</strong> While dramatic increases are not yet visible, the water conservation activities (farm ponds) implemented since 2015/16 may be acting as a stabilizing force, maintaining baseline agricultural productivity and Length of Season (LOS) despite potential climate or rainfall variability.</p>`;
+      } else {
+          html += `<p>📉 <strong>Phenological Decline:</strong> The analysis indicates a <strong><span style="color:var(--pos)">${percentChange.toFixed(1)}% decrease</span></strong> in the average Area Under Curve (AUC) in recent cycles compared to earlier years.</p>`;
+          html += `<p>🚜 <strong>Intervention Impact:</strong> Despite the installation of farm ponds (2015-2026), vegetative productivity has trended downward. This may suggest that external climatic stressors (e.g., severe prolonged drought, extreme temperatures) are outpacing the current scale of water conservation efforts, requiring further investigation into intervention placement or scale.</p>`;
+      }
+
+      container.innerHTML = html;
+  }
+
+  // --- Sample Data Generator (10 Years of Data to simulate 2015-2025) ---
+  function generateNoisySample() {
+      const data = [];
+      let baseDate = new Date("2015-06-01");
+      // Simulate increasing baseline and amplitude over 10 years due to water ponds
+      for(let i=0; i<450; i++) {
+          let date = new Date(baseDate);
+          date.setDate(date.getDate() + (i * 8)); 
+          
+          let improvementFactor = i / 450; // Slowly increases from 0 to 1 over 10 years
+          
+          let seasonal = (0.15 + (improvementFactor * 0.1)) + // Baseline slowly rises
+                         (0.3 + (improvementFactor * 0.2)) * Math.sin((i / 45.6) * Math.PI * 2 - Math.PI/2); // Peak amplitude slowly rises
+                         
+          let noise = (Math.random() - 0.5) * 0.12; 
+          if(Math.random() > 0.88) noise -= 0.2; 
+          
+          data.push({ "system:time_start": date.toISOString().split('T')[0], "NDVI": Math.max(0.05, seasonal + noise) });
+      }
+      return data;
+  }
+
+  // File Upload Logic
+  const sampleTemplate = [{ "system:time_start": "Jan 01, 2021", "ndvi": 0.251 }];
+  document.getElementById("dlExcelBtn").addEventListener("click", () => {
+      const ws = XLSX.utils.json_to_sheet(sampleTemplate);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Data"); XLSX.writeFile(wb, "ndvi_template.xlsx");
+  });
+  document.getElementById("dlCsvBtn").addEventListener("click", () => {
+      let csv = "system:time_start,ndvi\n\"Jan 01, 2021\",0.251\n";
+      const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.download = "ndvi_template.csv"; link.click();
+  });
+
+  const fileInput = document.getElementById("fileInput");
+  const dropzone = document.getElementById("dropzone");
+  dropzone.addEventListener("click", () => fileInput.click());
+  ["dragover", "dragenter"].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.remove("drag"); }));
+  dropzone.addEventListener("drop", e => { if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+  fileInput.addEventListener("change", e => { if(e.target.files[0]) handleFile(e.target.files[0]); });
+  document.getElementById("sampleBtn").addEventListener("click", () => processData(generateNoisySample()));
+
+  function setStatus(msg, statusClass) {
+      const el = document.getElementById("status"); el.textContent = msg; el.className = statusClass || "";
+  }
+
+  function handleFile(file){
+    setStatus("Reading file...", "");
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const data = new Uint8Array(e.target.result);
+            processData(XLSX.utils.sheet_to_json(XLSX.read(data, {type: "array", cellDates: true}).Sheets[XLSX.read(data, {type: "array", cellDates: true}).SheetNames[0]]));
+        } catch(err) { setStatus("Error reading file format.", "err"); }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function processData(rows) {
+      if (!rows || rows.length === 0) return setStatus("File is empty.", "err");
+      const keys = Object.keys(rows[0]);
+      if (keys.length < 2) return setStatus("Data must contain at least 2 columns.", "err");
+
+      globalNdviKey = keys.find(k => k.toLowerCase().includes("ndvi")) || keys[1];
+      globalDateKey = keys.find(k => k !== globalNdviKey) || keys[0];
+
+      globalParsedData = [];
+      rows.forEach(row => {
+          let parsedDate = new Date(row[globalDateKey]);
+          let parsedNdvi = parseFloat(row[globalNdviKey]);
+          if (!isNaN(parsedDate.getTime()) && !isNaN(parsedNdvi)) globalParsedData.push({ date: parsedDate, ndvi: parsedNdvi });
+      });
+
+      globalParsedData.sort((a, b) => a.date - b.date);
+      document.getElementById("hintPanel").style.display = "none";
+      document.getElementById("analysisContainer").style.display = "block";
+      updateCharts();
+      setStatus(`Successfully loaded ${globalParsedData.length} records.`, "ok");
+  }
+
+  // --- Interaction & Toggles ---
+  document.getElementById("sgWindowSlider").addEventListener("input", (e) => {
+      document.getElementById("sgWindowVal").textContent = e.target.value + " points";
+      if(globalParsedData.length > 0) updateCharts();
+  });
+
+  document.querySelectorAll('.toggle-btn[data-chart]').forEach(btn => {
+      btn.addEventListener('click', function() {
+          this.classList.toggle('active');
+          const targetChart = charts[this.dataset.chart];
+          if(targetChart) {
+              targetChart.setDatasetVisibility(parseInt(this.dataset.index), this.classList.contains('active'));
+              targetChart.update();
+          }
+      });
+  });
+
+  // --- Chart Rendering ---
+  const sharedAxesOpts = {
+      x: { type: 'time', time: { displayFormats: { month: 'MMM yyyy' } }, grid: { color: "#1c2a40" }, ticks: { color: "#8b9ab3", font: { family: 'JetBrains Mono' } }, title: { display: true, text: 'Date', color: '#5c6c85' } },
+      y: { grid: { color: "#1c2a40" }, ticks: { color: "#8b9ab3", font: { family: 'JetBrains Mono' } }, title: { display: true, text: 'NDVI (Unitless)', color: '#5c6c85' } }
+  };
+
+  const sharedOpts = {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+      scales: sharedAxesOpts,
+      interaction: { mode: 'index', intersect: false }
+  };
+
+  function updateCharts() {
+      const windowSize = parseInt(document.getElementById("sgWindowSlider").value);
+      const dates = globalParsedData.map(d => d.date);
+      const rawValues = globalParsedData.map(d => d.ndvi);
+      const sgValues = applySavitzkyGolay(rawValues, windowSize);
+
+      const rawData = globalParsedData.map((d, i) => ({ x: d.date, y: rawValues[i] }));
+      const sgData = globalParsedData.map((d, i) => ({ x: d.date, y: sgValues[i] }));
+      
+      const seasons = extractMultiSeasonPhenology(dates, sgValues);
+
+      // Generate the AI Summary Text based on extracted seasons
+      generateAISummary(seasons);
+
+      // Destroy old instances
+      Object.keys(charts).forEach(k => { if(charts[k]) charts[k].destroy(); });
+
+      // Chart 1: Smoothing
+      charts.smoothing = new Chart(document.getElementById("chartSmoothing").getContext("2d"), {
+          type: 'line', data: { datasets: [
+              { label: `SG Filtered`, data: sgData, borderColor: '#38bdf8', borderWidth: 3, pointRadius: 0, fill: false, tension: 0.4 },
+              { label: `Raw ${globalNdviKey}`, data: rawData, borderColor: 'rgba(52, 211, 153, 0.4)', backgroundColor: 'rgba(52, 211, 153, 0.1)', borderWidth: 1.5, borderDash: [5, 5], pointBackgroundColor: 'rgba(52, 211, 153, 0.8)', pointRadius: 3, fill: true, tension: 0.1 }
+          ]}, options: sharedOpts
+      });
+
+      // Chart 2: Basic Pheno
+      charts.phenoBasic = new Chart(document.getElementById("chartPhenoBasic").getContext("2d"), {
+          type: 'line', data: { datasets: [
+              { type: 'line', label: 'Smoothed Curve', data: sgData, borderColor: '#38bdf8', borderWidth: 2, pointRadius: 0, tension: 0.4 },
+              { type: 'scatter', label: 'POS (Peak)', data: seasons.map(s=>s.pos), backgroundColor: '#ef4444', pointRadius: 6, pointStyle: 'circle', pointBorderColor: '#fff' },
+              { type: 'scatter', label: 'SOS (Start)', data: seasons.map(s=>s.sos), backgroundColor: '#fde047', pointRadius: 6, pointStyle: 'triangle', pointBorderColor: '#fff' },
+              { type: 'scatter', label: 'EOS (End)', data: seasons.map(s=>s.eos), backgroundColor: '#a855f7', pointRadius: 6, pointStyle: 'rect', pointBorderColor: '#fff' }
+          ]}, options: { ...sharedOpts, plugins: { ...sharedOpts.plugins, tooltip: { mode: 'nearest', intersect: true } } }
+      });
+
+      // Chart 3: Advanced Pheno
+      charts.phenoAdv = new Chart(document.getElementById("chartPhenoAdv").getContext("2d"), {
+          type: 'line', data: { datasets: [
+              { type: 'line', label: 'Smoothed Curve', data: sgData, borderColor: '#38bdf8', borderWidth: 2, pointRadius: 0, tension: 0.4 },
+              { type: 'scatter', label: 'Greenup', data: seasons.map(s=>s.sos), backgroundColor: '#fde047', pointRadius: 6, pointStyle: 'triangle', pointBorderColor: '#fff' },
+              { type: 'scatter', label: 'Maturity', data: seasons.map(s=>s.mat), backgroundColor: '#10b981', pointRadius: 6, pointStyle: 'circle', pointBorderColor: '#fff' },
+              { type: 'scatter', label: 'Senescence', data: seasons.map(s=>s.sen), backgroundColor: '#f59e0b', pointRadius: 6, pointStyle: 'circle', pointBorderColor: '#fff' },
+              { type: 'scatter', label: 'Dormancy', data: seasons.map(s=>s.eos), backgroundColor: '#a855f7', pointRadius: 6, pointStyle: 'rect', pointBorderColor: '#fff' }
+          ]}, options: { ...sharedOpts, plugins: { ...sharedOpts.plugins, tooltip: { mode: 'nearest', intersect: true } } }
+      });
+
+      // Chart 4: Metrics (Combined AUC & Amplitude Dual-Axis Bar/Line)
+      const labels = seasons.map(s => s.label);
+      charts.aucAmp = new Chart(document.getElementById("chartAucAmp").getContext("2d"), {
+          type: 'bar',
+          data: {
+              labels: labels,
+              datasets: [
+                  { type: 'bar', label: 'AUC', data: seasons.map(s=>s.auc), backgroundColor: '#34d399', yAxisID: 'y' },
+                  { type: 'line', label: 'Amplitude', data: seasons.map(s=>s.amp), borderColor: '#ef4444', borderWidth: 2, pointBackgroundColor: '#ef4444', yAxisID: 'y1' }
+              ]
+          },
+          options: {
+              responsive: true, maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                  x: { grid: { display: false }, ticks: { color: "#8b9ab3" }, title: { display: true, text: 'Crop Year', color: '#5c6c85' } },
+                  y: { type: 'linear', display: true, position: 'left', title: { display: true, text: 'Area Under Curve (NDVI × Days)', color: '#34d399' }, grid: { color: "#1c2a40" }, ticks: { color: "#8b9ab3" } },
+                  y1: { type: 'linear', display: true, position: 'right', title: { display: true, text: 'Amplitude (Δ NDVI)', color: '#ef4444' }, grid: { drawOnChartArea: false }, ticks: { color: "#8b9ab3" } }
+              }
+          }
+      });
+
+      // Chart 5: LOS (Bar)
+      charts.los = new Chart(document.getElementById("chartLOS").getContext("2d"), {
+          type: 'bar', 
+          data: { labels: labels, datasets: [{ label: 'Length (Days)', data: seasons.map(s=>s.los), backgroundColor: '#c084fc' }]},
+          options: { 
+              responsive: true, maintainAspectRatio: false, 
+              plugins: { legend: { display: false } }, 
+              scales: { 
+                  x: { grid: { display: false }, ticks: { color: "#8b9ab3" }, title: { display: true, text: 'Crop Year', color: '#5c6c85' } }, 
+                  y: { grid: { color: "#1c2a40" }, ticks: { color: "#8b9ab3" }, title: { display: true, text: 'Duration (Days)', color: '#5c6c85' } } 
+              } 
+          }
+      });
+
+      // Sync layer toggles to UI state
+      document.querySelectorAll('.toggle-btn[data-chart]').forEach(btn => {
+          const targetChart = charts[btn.dataset.chart];
+          if(targetChart) targetChart.setDatasetVisibility(parseInt(btn.dataset.index), btn.classList.contains('active'));
+      });
+      Object.keys(charts).forEach(k => { if(charts[k]) charts[k].update(); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and real-time login state stored in Firestore (never stores plaintext passwords or secret tokens).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name for the researcher or user."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Email address associated with Google/Gmail or email authentication."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Verified E.164 phone number for SMS OTP authentication."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Profile photo URL from identity provider."
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["google.com", "phone", "password"],
+          "maxLength": 32,
+          "description": "Authentication provider used on latest sign-in."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether email ownership is verified by Firebase Auth."
+        },
+        "phoneVerified": {
+          "type": "boolean",
+          "description": "Whether phone number is verified via SMS OTP."
+        },
+        "loginCount": {
+          "type": "integer",
+          "description": "Total verified sign-in count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest real-time sign-in."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "authProvider",
+        "emailVerified",
+        "phoneVerified",
+        "loginCount",
+        "createdAt",
+        "lastLoginAt"
+      ]
+    },
+    "LoginActivity": {
+      "title": "LoginActivity",
+      "description": "Real-time append-only login audit entry under a verified user profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google.com", "phone", "password"],
+          "maxLength": 32,
+          "description": "Authentication provider used for this sign-in event."
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 254,
+          "description": "Verified email or phone number identifier for the login event."
+        },
+        "signedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of sign-in."
+        },
+        "deviceSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Concise browser/platform summary."
+        }
+      },
+      "required": ["uid", "provider", "identifier", "signedInAt", "deviceSummary"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated authenticated user profile and real-time login metadata."
+    },
+    "/users/{userId}/loginActivity/{activityId}": {
+      "schema": { "$ref": "#/entities/LoginActivity" },
+      "description": "Owner-only real-time login activity history."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "GEE Satellite Indexing & Analysis Suite",
+  "description": "Full-stack Google Earth Engine satellite indexing explorer and dashboard for GEE-Indexing-backend and GEE-Indexing-frontend repositories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
